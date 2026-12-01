@@ -29,6 +29,29 @@ describe('Job photos', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('the photo viewer keeps the keyboard inside and gives focus back on close', async () => {
+    const user = userEvent.setup()
+    fakeApi(() => ({ body: job() }), { photos: PHOTOS })
+    renderAt('/jobs/7')
+    const opener = await screen.findByRole('button', { name: 'Open before photo 2' })
+    await user.click(opener)
+    const dialog = screen.getByRole('dialog', { name: 'Before photo' })
+    const close = within(dialog).getByRole('button', { name: 'Close' })
+    const remove = within(dialog).getByRole('button', { name: 'Remove photo' })
+    expect(close).toHaveFocus()
+    await user.tab()
+    expect(remove).toHaveFocus()
+    await user.tab()
+    expect(close).toHaveFocus() // round again, not out to the page behind
+    await user.tab({ shift: true })
+    expect(remove).toHaveFocus()
+    await user.tab({ shift: true })
+    expect(close).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(opener).toHaveFocus()
+  })
+
   it('removes a photo only after confirming', async () => {
     const user = userEvent.setup()
     const api = fakeApi((_url, init) => (init?.method === 'DELETE' ? { status: 204, body: null } : { body: job() }), { photos: PHOTOS })

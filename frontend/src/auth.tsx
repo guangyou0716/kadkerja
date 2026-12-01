@@ -87,7 +87,7 @@ export function SignOutButton() {
     <button
       type="button"
       onClick={() => logout.mutate()}
-      className="whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold text-teal-50 hover:bg-teal-800"
+      className="whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold text-teal-50 hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
     >
       {t('nav.signOut')}
     </button>

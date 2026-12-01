@@ -93,6 +93,14 @@ describe('CustomerPage (no login)', () => {
     fakeApi(() => ({ status: 404, body: { detail: 'This link is not valid or has expired.' } }))
     renderAt('/t/AAAAAAAAAAAAAAAAAAAAAAAA')
     expect(await screen.findByRole('alert')).toHaveTextContent('ask the workshop for a new link')
+    // Still a page with a main heading (screen readers jump by headings).
+    expect(screen.getByRole('heading', { level: 1, name: 'Link not valid' })).toBeInTheDocument()
+  })
+
+  it('a server problem also gets a heading, not just a red note', async () => {
+    fakeApi(() => ({ status: 500, body: { detail: 'Something went wrong.' } }))
+    renderAt('/t/AAAAAAAAAAAAAAAAAAAAAAAA')
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cannot show your car just now' }, { timeout: 5000 })).toBeInTheDocument()
   })
 })
 

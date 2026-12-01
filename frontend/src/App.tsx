@@ -16,7 +16,7 @@ import { PartsPage } from './pages/PartsPage'
 import { StaffPage } from './pages/StaffPage'
 
 const nav = ({ isActive }: { isActive: boolean }) =>
-  `whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold ${isActive ? 'bg-teal-800 text-white' : 'text-teal-50 hover:bg-teal-800'}`
+  `whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold ${isActive ? 'bg-teal-800 text-white' : 'text-teal-50 hover:bg-teal-800'} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white`
 
 export function Layout() {
   return <AuthGate>{(me) => <StaffApp me={me} />}</AuthGate>
@@ -27,6 +27,13 @@ function StaffApp({ me }: { me: Me }) {
   const advisor = me.role === 'ADVISOR'
   return (
     <div className="min-h-screen bg-slate-50">
+      {/* First thing a keyboard user reaches (above the screen until focused): past the menu to the page. */}
+      <a
+        href="#main"
+        className="absolute left-2 top-2 z-50 -translate-y-24 rounded-md bg-white px-4 py-2 font-semibold text-teal-900 shadow-lg focus:translate-y-0 focus:outline-2 focus:outline-offset-2 focus:outline-white"
+      >
+        {t('nav.skip')}
+      </a>
       <header className="bg-teal-700">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3">
           <span className="text-lg font-bold text-white">kadkerja</span>
@@ -64,7 +71,7 @@ function StaffApp({ me }: { me: Me }) {
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl px-4 py-6">
+      <main id="main" tabIndex={-1} className="mx-auto max-w-7xl px-4 py-6 focus:outline-none">
         <Routes>
           <Route path="/" element={<Board />} />
           <Route
