@@ -44,6 +44,17 @@ export interface Part {
   reorderLevel: number
   /** At or below the reorder level. */
   low: boolean
+  /** Retired: not offered for new quote lines (its count, history and old quote lines stay). */
+  retired: boolean
+  /** When it was retired (ISO time), or null while in use. */
+  retiredAt: string | null
+}
+
+/** What an edit may change: not the part number, not the count. */
+export interface PartEdit {
+  name: string
+  unitPriceSen: number
+  reorderLevel: number
 }
 
 export interface NewPart {
@@ -295,6 +306,9 @@ export const api = {
     call<JobCard>(`/api/jobs/${id}/assignee`, { method: 'PUT', body: JSON.stringify({ staffId }) }),
   parts: () => call<Part[]>('/api/parts'),
   addPart: (body: NewPart) => post<Part>('/api/parts', body),
+  editPart: (id: number, body: PartEdit) => call<Part>(`/api/parts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  retirePart: (id: number) => post<Part>(`/api/parts/${id}/retire`, {}),
+  unretirePart: (id: number) => post<Part>(`/api/parts/${id}/unretire`, {}),
   receivePart: (id: number, quantity: number) => post<Part>(`/api/parts/${id}/receive`, { quantity }),
   countPart: (id: number, onHand: number) => post<Part>(`/api/parts/${id}/count`, { onHand }),
   partHistory: (id: number) => call<StockMovement[]>(`/api/parts/${id}/movements`),

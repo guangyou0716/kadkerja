@@ -119,4 +119,90 @@ describe('Parts page', () => {
     expect(await screen.findByText('Use an amount like 45 or 45.50')).toBeInTheDocument()
     expect(posts(api, '/api/parts')).toEqual([])
   })
+
+  it('edits name, price and low level; the part number and count are not sent', async () => {
+    const user = userEvent.setup()
+    const api = fakeApi((url, init) =>
+      url === '/api/parts/31' && init?.method === 'PUT'
+        ? { body: { ...PARTS[0], name: 'Front pads (ceramic)', unitPriceSen: 14500, reorderLevel: 3 } }
+        : { body: {} },
+    )
+    renderAt('/parts')
+    await screen.findByRole('table')
+    const edit = screen.getByRole('button', { name: 'Edit BP-MYV-F' })
+    expect(edit).toHaveAttribute('aria-expanded', 'false')
+    await user.click(edit)
+    expect(edit).toHaveAttribute('aria-expanded', 'true')
+    const form = screen.getByRole('form', { name: 'Edit BP-MYV-F' })
+    const name = within(form).getByLabelText('Part name')
+    expect(name).toHaveValue('Front brake pads (set)')
+    expect(name).toHaveFocus()
+    expect(within(form).getByLabelText('Price (RM)')).toHaveValue('128.00')
+    expect(within(form).getByLabelText('Low at')).toHaveValue(2)
+    await user.clear(name)
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+    expect(await within(form).findByText('Enter a name')).toBeInTheDocument()
+    await user.type(name, '  Front pads (ceramic) ')
+    await user.clear(within(form).getByLabelText('Price (RM)'))
+    await user.type(within(form).getByLabelText('Price (RM)'), '145')
+    await user.clear(within(form).getByLabelText('Low at'))
+    await user.type(within(form).getByLabelText('Low at'), '3')
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(screen.queryByRole('form', { name: 'Edit BP-MYV-F' })).not.toBeInTheDocument())
+    const put = api.mock.calls.filter(([u, i]) => u === '/api/parts/31' && i?.method === 'PUT').map(([, i]) => bodyOf(i))
+    expect(put).toEqual([{ name: 'Front pads (ceramic)', unitPriceSen: 14500, reorderLevel: 3 }])
+    expect(screen.getByRole('status')).toHaveTextContent('BP-MYV-F saved.')
+    // Focus goes back to the button that opened the form.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit BP-MYV-F' })).toHaveFocus())
+  })
+
+  it('retires a part: it is hidden unless asked for, marked Retired, and can be brought back', async () => {
+    const user = userEvent.setup()
+    let retired = false
+    const api = fakeApi((url, init) => {
+      if (url === '/api/parts/32/retire' && init?.method === 'POST') {
+        retired = true
+        return { body: { ...PARTS[1], retired: true, retiredAt: '2026-12-01T02:00:00Z' } }
+      }
+      if (url === '/api/parts/32/unretire' && init?.method === 'POST') return { body: PARTS[1] }
+      return { body: {} }
+    })
+    renderAt('/parts')
+    await screen.findByRole('table')
+    expect(screen.queryByLabelText(/Show retired parts/)).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Edit OIL-5W30-4' }))
+    expect(screen.getByText(/A retired part is not offered for new quote lines/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Retire part' }))
+    await waitFor(() => expect(retired).toBe(true))
+    expect(posts(api, '/api/parts/32/retire')).toEqual([{}])
+    expect(await screen.findByRole('status')).toHaveTextContent('OIL-5W30-4 retired. It is no longer offered for new quotes.')
+  })
+
+  it('lists retired parts only when asked, marked Retired, and brings one back', async () => {
+    const user = userEvent.setup()
+    const gone = { ...PARTS[1], retired: true, retiredAt: '2026-12-01T02:00:00Z' }
+    const api = fakeApi((url, init) => (url === '/api/parts/32/unretire' && init?.method === 'POST' ? { body: PARTS[1] } : { body: {} }), {
+      parts: [PARTS[0], gone],
+    })
+    renderAt('/parts')
+    const table = await screen.findByRole('table')
+    expect(within(table).queryByText('OIL-5W30-4')).not.toBeInTheDocument()
+    const toggle = screen.getByRole('checkbox', { name: 'Show retired parts (1)' })
+    await user.click(toggle)
+    const row = within(table).getByText('OIL-5W30-4').closest('tr')!
+    expect(within(row).getByText('Retired')).toBeInTheDocument()
+    await user.click(within(row).getByRole('button', { name: 'Edit OIL-5W30-4' }))
+    expect(screen.getByText('Retired 1 Dec, 10:00. Bring it back to quote it again.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Bring back' }))
+    await waitFor(() => expect(posts(api, '/api/parts/32/unretire')).toEqual([{}]))
+    expect(await screen.findByRole('status')).toHaveTextContent('OIL-5W30-4 is back in use.')
+  })
+
+  it('says so when every part is retired, and a technician cannot edit', async () => {
+    fakeApi(() => ({ body: {} }), { me: TECH, parts: PARTS.map((p) => ({ ...p, retired: true, retiredAt: '2026-12-01T02:00:00Z' })) })
+    renderAt('/parts')
+    expect(await screen.findByText('All parts are retired.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument()
+  })
 })
+

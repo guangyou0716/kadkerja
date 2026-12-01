@@ -240,7 +240,7 @@ function AddLine({ job, onSaved }: { job: JobCard; onSaved: (j: JobCard) => void
           {(p) => (
             <select {...p} name="partId" className={inputClass} value={partId} onChange={(e) => pick(e.target.value)}>
               <option value="">{t('line.notFromStock')}</option>
-              {(parts.data ?? []).map((part) => (
+              {(parts.data ?? []).filter((part) => !part.retired).map((part) => (
                 <option key={part.id} value={part.id}>
                   {t('line.stockOption', { sku: part.sku, name: part.name, onHand: part.onHand })}
                 </option>

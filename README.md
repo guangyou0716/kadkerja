@@ -147,10 +147,17 @@ quote, and taps **Approve** or **Decline** (with an optional reason). No app, no
   moment wait for each other (tested with six approvals at once); each part also has a version check.
 - **History**: every change is written down (first count, delivery received, stocktake difference, taken for
   job KK-...), with who did it ("customer approved" when it came from the link).
+- **Edit and retire**: the advisor can change a part's name, price and *Low at* level (not its part number or
+  count, which change only by receiving, counting or approval). Quote lines already written keep their own
+  description and price. A part the workshop no longer stocks can be **retired**: it is hidden from the list
+  unless *Show retired parts* is ticked, marked *Retired*, and no longer offered under *From stock* (the server
+  refuses it on a new line too). Its count, history and the quotes that already use it stay as they were, and a
+  quote sent before it was retired still takes it when approved. *Bring back* undoes it.
 
 <p>
   <img src="docs/parts.png" alt="Parts page: four parts with part number, name, price and count; the ignition coil shows 0 and Low; its history shows -1 taken for KK-2026-0003 and +1 counted; a form to add a part" width="560">
   <img src="docs/quote-from-stock.png" alt="Job card being inspected: a quote line marked 'stock BP-MYV-F' and the From stock picker filling in engine oil at RM 115.00" width="560">
+  <img src="docs/parts-edit-retire.png" alt="Parts page with Show retired parts ticked: the battery is marked Retired; the engine oil's edit panel is open with name, price and Low at fields, Save changes, Cancel and a Retire part button with its explanation" width="560">
 </p>
 
 ### Before and after photos
@@ -287,8 +294,11 @@ Everything under `/api/jobs`, `/api/parts` and `/api/staff` needs a signed-in se
 | `POST` | `/api/jobs/{id}/photos` | Add a photo: `multipart/form-data` with `stage` (BEFORE/AFTER), `file` (JPEG or PNG, at most 4 MB), `caption?` |
 | `GET` | `/api/jobs/{id}/photos/{photoId}` | The stored JPEG |
 | `DELETE` | `/api/jobs/{id}/photos/{photoId}` | Remove a photo (`204`) |
-| `GET` | `/api/parts` | The parts shelf (part number, name, price, on hand, reorder level, low) |
+| `GET` | `/api/parts` | The parts shelf (part number, name, price, on hand, reorder level, low, retired, retiredAt) |
 | `POST` | `/api/parts` | Advisor: add a part `{sku, name, unitPriceSen, onHand, reorderLevel}` |
+| `PUT` | `/api/parts/{id}` | Advisor: edit a part `{name, unitPriceSen, reorderLevel}` (not the part number or count) |
+| `POST` | `/api/parts/{id}/retire` | Advisor: stop offering the part for new quote lines (count, history, old quotes stay) |
+| `POST` | `/api/parts/{id}/unretire` | Advisor: bring a retired part back |
 | `POST` | `/api/parts/{id}/receive` | Advisor: a delivery arrived `{quantity}` |
 | `POST` | `/api/parts/{id}/count` | Advisor: stocktake `{onHand}` (the difference is written down) |
 | `GET` | `/api/parts/{id}/movements` | Last 50 changes to a part, newest first |
@@ -381,7 +391,7 @@ docker compose down -v     # stop and delete the data
   live in one file (`frontend/src/status.ts`); the allowed moves always come from the server.
 - The rules live in the domain (`JobStatus`, `JobCard`): every change goes through methods that check them, so
   no caller can skip a step. Views are built inside the service transaction (`open-in-view` is off).
-- Backend tests (98): every one of the 81 status pairs is checked against an independent table, every status is
+- Backend tests (116): every one of the 81 status pairs is checked against an independent table, every status is
   reachable and none is a dead end; 2,000 random quotes add up exactly (lines, tax, total) and per-line tax is
   never more than half a sen off; the whole flow through the HTTP API with MockMvc; refused moves and edits
   change nothing; field-by-field validation; plate reuse, owner changes and the one-open-job rule; the token never leaks; demo
@@ -406,7 +416,10 @@ docker compose down -v     # stop and delete the data
   history; a part only on a part line; approval by the customer or the advisor counts down once (several lines of
   one part added up), declined, cancelled and redone quotes take nothing, a short shelf goes below zero, the
   customer view shows no part ids, six approvals at the same moment lose no count (fails without the row lock),
-  and old quote lines migrate with no part. Photos (synthetic images made in the test): a large photo comes back
+  and old quote lines migrate with no part. Editing changes name, price and low level only (a part number or
+  count sent along is ignored) and leaves existing quote lines alone; a retired part is refused on a new line but
+  an older quote with it is still approved and counted down; retiring twice keeps the first date; technicians
+  cannot edit or retire; parts from before V8 migrate as in use with their lines and history. Photos (synthetic images made in the test): a large photo comes back
   as a JPEG of at most 1600 px with the same shape, camera metadata is dropped, all eight EXIF orientations in
   both byte orders stored upright (also a big sideways photo and through the API; a cut-off, damaged or randomly
   corrupted Exif block never fails and means "as stored"), transparent areas turn white, an SVG
@@ -415,7 +428,7 @@ docker compose down -v     # stop and delete the data
   technicians only on their own or unassigned cars, 12 at most (also with uploads racing for the last place;
   fails without the version bump), a photo only through its own job, and the customer only by key on their own
   link.
-- Frontend tests (146, Vitest + Testing Library against a fake `fetch`): board columns and empty/error states;
+- Frontend tests (158, Vitest + Testing Library against a fake `fetch`): board columns and empty/error states;
   check-in request body, per-field server errors with `aria-invalid` and descriptions, refused and unreachable
   server; job card totals, adding a line sends the price in sen, an unreadable price never reaches the server,
   removing a line, moving with a trimmed note, button order, the quote locking after sending, a refused move
@@ -429,19 +442,21 @@ docker compose down -v     # stop and delete the data
   username shown on the field, deactivate only after confirming, set a password with the server's check on the
   field, hidden from technicians) and *My password* (repeat checked before sending, wrong current password); the Parts
   page (to-order and low marks, read-only for technicians, history linking to the job, receive and stocktake with
-  checks before sending, add with a taken part number on the field) and *From stock* on the quote form (fills the
-  line, sends the part id, labour drops it). Photos: before and after shown apart, the large view with caption and
+  checks before sending, add with a taken part number on the field, editing with the focus back on *Edit*
+  afterwards, retiring and bringing back, retired parts hidden until asked for) and *From stock* on the quote form
+  (fills the line, sends the part id, labour drops it, retired parts not offered). Photos: before and after shown apart, the large view with caption and
   who, removing only after confirming, the upload as multipart with stage, caption and the CSRF header, a file
   that is not a JPEG or PNG refused before sending, after photos offered only once the repair started, no upload
   form on finished jobs, someone else's car or a full card; the customer's photos. Price parsing round-trips every formatted amount.
   Browser demo: the in-browser stand-in's sign-in, seed totals, the whole check-in -> quote -> customer approval
-  flow, the stale-quote and double-answer refusals, technician limits and assignment rules, staff management rules, the parts shelf and its count-down on approval, photos (the same rules as the server, the storage limits, a
+  flow, the stale-quote and double-answer refusals, technician limits and assignment rules, staff management rules, the parts shelf and its count-down on approval, editing and retiring parts (also a demo saved before
+  retiring existed), photos (the same rules as the server, the storage limits, a
   full browser storage refused with nothing changed), form checks, what the customer link hides,
   new links; the whole app signing in and approving on it, *My jobs*, adding a technician who then signs in; an old or damaged saved demo starts again; reset; and both builds (the real one without demo code). Languages: every key in every catalogue with the same
   placeholders and none unused, the start language from the link / saved choice / device (damaged saved values and
   blocked storage included), the sign-in page, board, check-in, job card and customer page in Malay or Chinese, and the
   WhatsApp message in the language picked for the customer.
-- End-to-end tests (Playwright, `frontend/e2e`, 7 tests in a real Chromium against the running stack, each with its
+- End-to-end tests (Playwright, `frontend/e2e`, 8 tests in a real Chromium against the running stack, each with its
   own random made-up plate so they can run again on the same database): a car from check-in to collection (the
   advisor writes a quote with a line from stock, uploads a before photo, gives the car to the technician and
   sends the quote; the customer opens the link in a separate phone-sized browser with no cookies, sees the total
@@ -450,7 +465,8 @@ docker compose down -v     # stop and delete the data
   and the customer's page says collected); a quote redone while the customer's page is open (the old approval
   is refused, the page shows version 2, declining with a reason reaches the staff timeline); a made-up link; a
   wrong password and sign-out ending the session on the server; staff choosing 简体中文 at sign-in and keeping it
-  after a reload, and a WhatsApp message in Malay whose link opens the customer's page in Malay; axe-core on every
+  after a reload, and a WhatsApp message in Malay whose link opens the customer's page in Malay; a new part
+  edited, retired (gone from a job card's *From stock* list) and brought back, with axe-core on the open edit panel; axe-core on every
   staff page and the customer's page, and signing in and moving around with the keyboard alone.
 - GitHub Actions on every push and pull request: backend tests on H2 and again on a real PostgreSQL 17 service
   (Flyway migration + API tests), the frontend's lint (oxlint), typecheck, tests and build, and the Docker Compose
@@ -464,7 +480,7 @@ docker compose down -v     # stop and delete the data
 3. ✅ Customer progress link (no login): timeline, quote, approve/decline with a stale-quote guard, WhatsApp text.
 4. ✅ Staff sign-in (Spring Security; advisor and technician roles), technician assignment, "My jobs", staff
    management (add, deactivate/reactivate, set and change passwords; sessions end when an account changes).
-5. ✅ Parts stock deducted on approval, before/after photos per job card.
+5. ✅ Parts stock deducted on approval (parts can be edited and retired), before/after photos per job card.
 6. Docker Compose ✅ (PostgreSQL + API + nginx, started and smoke-tested in CI), Playwright end-to-end tests ✅
    (in CI against that stack), Bahasa Melayu and 简体中文 ✅, accessibility pass (axe-core + keyboard tests) ✅;
    next: demo GIF.

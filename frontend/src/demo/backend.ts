@@ -37,8 +37,11 @@ interface Line {
   /** The stock part this line takes when the quote is approved, or null. */
   partId: number | null
 }
-/** A part on the shelf (stored without the derived "low"). */
-type DemoPart = Omit<Part, 'low'>
+/**
+ * A part on the shelf (stored without the derived "low" and "retired"). retiredAt is missing on
+ * parts saved before retiring existed: those are in use, like the server's V8 migration.
+ */
+type DemoPart = Omit<Part, 'low' | 'retired' | 'retiredAt'> & { retiredAt?: string | null }
 /** A change to a part's count; jobId only for parts taken for a job. */
 interface Movement {
   id: number
@@ -426,10 +429,24 @@ export class DemoBackend {
     if (method === 'GET' && path === '/api/parts') return { status: 200, body: this.partList() }
     const hm = /^\/api\/parts\/(\d+)\/movements$/.exec(path)
     if (method === 'GET' && hm) return { status: 200, body: this.history(Number(hm[1])) }
-    if (method !== 'POST') throw new Problem(404, 'Not found.')
+    const em = /^\/api\/parts\/(\d+)$/.exec(path)
+    if (method !== 'POST' && !(method === 'PUT' && em)) throw new Problem(404, 'Not found.')
     // Everyone sees the shelf; only the advisor changes it.
     if (me.role !== 'ADVISOR') throw new Problem(403, 'Your role cannot do this, or the page is out of date (reload and try again).')
+    if (method === 'PUT' && em) {
+      const part = this.part(Number(em[1]))
+      // The part number and the count are not changed by an edit (extra fields are ignored).
+      Object.assign(part, validPartEdit(body))
+      return { status: 200, body: asPart(part) }
+    }
     if (path === '/api/parts') return { status: 201, body: asPart(this.addPart(validPart(body), me.name)) }
+    const rm = /^\/api\/parts\/(\d+)\/(retire|unretire)$/.exec(path)
+    if (rm) {
+      const part = this.part(Number(rm[1]))
+      // Retiring a retired part keeps the first date.
+      part.retiredAt = rm[2] === 'retire' ? (part.retiredAt ?? this.now().toISOString()) : null
+      return { status: 200, body: asPart(part) }
+    }
     const cm = /^\/api\/parts\/(\d+)\/(receive|count)$/.exec(path)
     if (!cm) throw new Problem(404, 'Not found.')
     const part = this.part(Number(cm[1]))
@@ -640,7 +657,8 @@ export class DemoBackend {
     const partId = line.partId ?? null
     if (partId !== null) {
       if (line.kind !== 'PART') throw new Problem(409, 'Only a part line can take a part from stock.')
-      this.part(partId)
+      const part = this.part(partId)
+      if (part.retiredAt) throw new Problem(409, `Part ${part.sku} is retired. Bring it back on the Parts page before quoting it.`)
     }
     job.lines.push({ id: ++this.state.seq, kind: line.kind, description: line.description.trim(), quantity: line.quantity, unitPriceSen: line.unitPriceSen, taxable: line.taxable, partId })
     return job
@@ -858,7 +876,12 @@ function validLine(b: Record<string, unknown>): NewLine {
   return { kind: kind as LineKind, description, quantity, unitPriceSen, taxable: b.taxable === true, ...(typeof partId === 'number' ? { partId } : {}) }
 }
 
-const asPart = (p: DemoPart): Part => ({ ...p, low: p.onHand <= p.reorderLevel })
+const asPart = ({ retiredAt, ...p }: DemoPart): Part => ({
+  ...p,
+  low: p.onHand <= p.reorderLevel,
+  retired: retiredAt != null,
+  retiredAt: retiredAt ?? null,
+})
 
 function wholeNumber(b: Record<string, unknown>, k: string, min: number, max: number): number {
   const v = b[k]
@@ -866,6 +889,12 @@ function wholeNumber(b: Record<string, unknown>, k: string, min: number, max: nu
   if (v < min) throw new Problem(400, 'Some fields need fixing.', { [k]: `must be greater than or equal to ${min}` })
   if (v > max) throw new Problem(400, 'Some fields need fixing.', { [k]: `must be less than or equal to ${max}` })
   return v
+}
+
+/** The same limits as the server's PartEditRequest (name trimmed, like the server). */
+function validPartEdit(b: Record<string, unknown>): Pick<DemoPart, 'name' | 'unitPriceSen' | 'reorderLevel'> {
+  const { name, unitPriceSen, reorderLevel } = validPart({ ...b, sku: 'EDIT', onHand: 0 })
+  return { name: name.trim(), unitPriceSen, reorderLevel }
 }
 
 /** The same limits as the server's PartRequest. */
