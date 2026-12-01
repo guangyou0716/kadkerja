@@ -37,6 +37,60 @@ public final class TestImages {
     return out.toByteArray();
   }
 
+  /** Colour of the corner block in {@link #jpegWithOrientation}: the stored picture's top-left corner. */
+  public static final Color CORNER = new Color(220, 30, 30);
+
+  /**
+   * A JPEG as a phone stores it: the pixels as the sensor saw them (a red block in the top-left corner,
+   * w/4 x h/4, the rest teal) plus an Exif block whose Orientation says how to turn them.
+   */
+  public static byte[] jpegWithOrientation(int w, int h, int orientation, boolean littleEndian) {
+    BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+    Graphics2D g = img.createGraphics();
+    g.setColor(new Color(15, 118, 110));
+    g.fillRect(0, 0, w, h);
+    g.setColor(CORNER);
+    g.fillRect(0, 0, w / 4, h / 4);
+    g.dispose();
+    return withApp1(write(img, "jpeg"), exif(orientation, littleEndian), false);
+  }
+
+  /** "Exif\0\0" + a TIFF block with one IFD: a camera make entry, then Orientation (SHORT, count 1). */
+  public static byte[] exif(int orientation, boolean littleEndian) {
+    java.nio.ByteBuffer t = java.nio.ByteBuffer.allocate(6 + 8 + 2 + 2 * 12 + 4 + 8);
+    t.put(new byte[] {'E', 'x', 'i', 'f', 0, 0});
+    t.order(littleEndian ? java.nio.ByteOrder.LITTLE_ENDIAN : java.nio.ByteOrder.BIG_ENDIAN);
+    t.put(littleEndian ? new byte[] {'I', 'I'} : new byte[] {'M', 'M'});
+    t.putShort((short) 42);
+    t.putInt(8); // first IFD right after the header
+    t.putShort((short) 2);
+    // 0x010F Make, ASCII, 8 bytes at offset 8 + 2 + 24 + 4 = 38 (after the IFD)
+    t.putShort((short) 0x010f).putShort((short) 2).putInt(8).putInt(38);
+    // 0x0112 Orientation, SHORT, 1 value in the first two bytes of the value field
+    t.putShort((short) 0x0112).putShort((short) 3).putInt(1).putShort((short) orientation).putShort((short) 0);
+    t.putInt(0); // no next IFD
+    t.put("TESTCAM\0".getBytes(StandardCharsets.ISO_8859_1));
+    return t.array();
+  }
+
+  /** [plain] with an APP1 block holding [payload], right after SOI or after the first segment (JFIF APP0). */
+  public static byte[] withApp1(byte[] plain, byte[] payload, boolean afterFirstSegment) {
+    int at = 2;
+    if (afterFirstSegment) {
+      at = 4 + (((plain[4] & 0xff) << 8) | (plain[5] & 0xff));
+    }
+    int len = payload.length + 2;
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    out.write(plain, 0, at);
+    out.write(0xff);
+    out.write(0xe1);
+    out.write(len >> 8);
+    out.write(len & 0xff);
+    out.write(payload, 0, payload.length);
+    out.write(plain, at, plain.length - at);
+    return out.toByteArray();
+  }
+
   public static BufferedImage read(byte[] bytes) {
     try {
       return ImageIO.read(new java.io.ByteArrayInputStream(bytes));

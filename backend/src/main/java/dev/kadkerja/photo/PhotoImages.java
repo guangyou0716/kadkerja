@@ -4,6 +4,7 @@ import dev.kadkerja.staff.FieldException;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -26,7 +27,9 @@ import org.springframework.http.HttpStatus;
  * pixels is read from the header before decoding, so a small file that claims to be a huge image
  * is refused without using the memory, and a big photo is decoded at a fraction of its size (every
  * n-th pixel), so one upload never needs more than about 40 MB. The stored copy is re-encoded (camera metadata such as GPS
- * position is not copied) and at most {@link #MAX_SIDE} px on its long side.
+ * position is not copied) and at most {@link #MAX_SIDE} px on its long side. A JPEG's camera orientation
+ * ({@link ExifOrientation}) is applied to the pixels while re-encoding, so a phone photo sent as it is
+ * (not shrunk by the browser) is stored upright.
  */
 public final class PhotoImages {
   public static final int MAX_SIDE = 1600;
@@ -70,6 +73,8 @@ public final class PhotoImages {
     if (!looksLikeJpegOrPng(upload)) {
       throw bad("use a JPEG or PNG photo");
     }
+    boolean jpeg = (upload[0] & 0xff) == 0xff;
+    int orientation = jpeg ? ExifOrientation.of(upload) : ExifOrientation.NORMAL;
     BufferedImage image;
     try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(upload))) {
       if (in == null) {
@@ -104,13 +109,17 @@ public final class PhotoImages {
       }
       throw bad("this file could not be read as a photo");
     }
-    return encode(image);
+    return encode(image, orientation);
   }
 
-  private static Jpeg encode(BufferedImage source) {
-    double scale = Math.min(1.0, (double) MAX_SIDE / Math.max(source.getWidth(), source.getHeight()));
-    int w = Math.max(1, (int) Math.round(source.getWidth() * scale));
-    int h = Math.max(1, (int) Math.round(source.getHeight() * scale));
+  private static Jpeg encode(BufferedImage source, int orientation) {
+    // Upright size first: a quarter turn trades width and height.
+    boolean swap = ExifOrientation.swapsSides(orientation);
+    int uprightW = swap ? source.getHeight() : source.getWidth();
+    int uprightH = swap ? source.getWidth() : source.getHeight();
+    double scale = Math.min(1.0, (double) MAX_SIDE / Math.max(uprightW, uprightH));
+    int w = Math.max(1, (int) Math.round(uprightW * scale));
+    int h = Math.max(1, (int) Math.round(uprightH * scale));
     BufferedImage rgb = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
     Graphics2D g = rgb.createGraphics();
     try {
@@ -119,7 +128,14 @@ public final class PhotoImages {
       g.fillRect(0, 0, w, h);
       g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
       g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-      g.drawImage(source, 0, 0, w, h, null);
+      if (orientation == ExifOrientation.NORMAL) {
+        g.drawImage(source, 0, 0, w, h, null);
+      } else {
+        // Turn/mirror onto the upright picture, then scale to the stored size, in one draw (no extra copy in memory).
+        AffineTransform at = AffineTransform.getScaleInstance((double) w / uprightW, (double) h / uprightH);
+        at.concatenate(ExifOrientation.transform(orientation, source.getWidth(), source.getHeight()));
+        g.drawImage(source, at, null);
+      }
     } finally {
       g.dispose();
     }

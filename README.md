@@ -171,9 +171,11 @@ quote, and taps **Approve** or **Decline** (with an optional reason). No app, no
   random 16-character key that only works with that job's link; staff URLs use ids and need a session.
 - Two uploads at the same moment cannot take a job past 12 (the job card's version is bumped on every upload,
   tested with uploads racing for the last place).
-- Known gap: the browser turns a phone photo upright while shrinking it; a photo that reaches the server
-  unshrunk (an old browser, or a direct API call) keeps its pixels as stored, so a sideways camera photo stays
-  sideways.
+- **Upright**: a phone stores the sensor's pixels as they came and only writes down how to turn them (EXIF
+  *Orientation*). The browser applies it while shrinking; a JPEG that reaches the server unshrunk (an old
+  browser, or a direct API call) is turned or mirrored by the server while it re-encodes, for all eight
+  orientations, so it is stored upright even though the metadata is dropped. The Exif reader is bounds-checked
+  and a damaged or unknown value just means "as stored".
 - In the browser demo photos stay in localStorage, so they are limited to about 450 KB each and 1.5 MB in all.
 
 <p>
@@ -405,7 +407,9 @@ docker compose down -v     # stop and delete the data
   one part added up), declined, cancelled and redone quotes take nothing, a short shelf goes below zero, the
   customer view shows no part ids, six approvals at the same moment lose no count (fails without the row lock),
   and old quote lines migrate with no part. Photos (synthetic images made in the test): a large photo comes back
-  as a JPEG of at most 1600 px with the same shape, camera metadata is dropped, transparent areas turn white, an SVG
+  as a JPEG of at most 1600 px with the same shape, camera metadata is dropped, all eight EXIF orientations in
+  both byte orders stored upright (also a big sideways photo and through the API; a cut-off, damaged or randomly
+  corrupted Exif block never fails and means "as stored"), transparent areas turn white, an SVG
   or a PNG sent as `photo.jpg` / `image/jpeg` is judged by its bytes (the SVG refused, the PNG stored as JPEG), no CSRF token is refused, a header claiming a huge picture is refused
   before decoding, a big photo is decoded subsampled, a request over 4 MB gets `413`; after photos only once the repair started, finished jobs locked,
   technicians only on their own or unassigned cars, 12 at most (also with uploads racing for the last place;

@@ -180,6 +180,33 @@ class PhotoApiTest {
   }
 
   @Test
+  void aPhonePhotoSentAsItIsIsStoredUpright() throws Exception {
+    long job = checkIn("PHO 6");
+    // 400 x 300 sensor pixels taken with the phone upright: Orientation 6 = turn a quarter clockwise.
+    String body =
+        upload(advisor, job, "BEFORE", TestImages.jpegWithOrientation(400, 300, 6, true), null)
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.width").value(300))
+            .andExpect(jsonPath("$.height").value(400))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    long id = ((Number) JsonPath.read(body, "$.id")).longValue();
+    byte[] image =
+        mvc.perform(get("/api/jobs/" + job + "/photos/" + id).session(advisor))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsByteArray();
+    var img = TestImages.read(image);
+    assertThat(img.getWidth()).isEqualTo(300);
+    assertThat(img.getHeight()).isEqualTo(400);
+    int rgb = img.getRGB(img.getWidth() - 10, 10); // the stored top-left block is now top-right
+    assertThat((rgb >> 16) & 0xff).isGreaterThan(170);
+    assertThat(new String(image, StandardCharsets.ISO_8859_1)).doesNotContain("Exif");
+  }
+
+  @Test
   void whatIsNotAPhotoIsRefusedWhateverItsNameAndType() throws Exception {
     long job = checkIn("PHO 2");
     byte[] html = "<svg onload=alert(1)>".getBytes(StandardCharsets.UTF_8);

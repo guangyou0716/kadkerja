@@ -52,6 +52,66 @@ class PhotoImagesTest {
     assertThat(new String(stored.bytes(), StandardCharsets.ISO_8859_1)).doesNotContain("TEST-MARKER").doesNotContain("Exif");
   }
 
+  private static boolean isCorner(BufferedImage img, int x, int y) {
+    int rgb = img.getRGB(x, y);
+    int r = (rgb >> 16) & 0xff;
+    int g = (rgb >> 8) & 0xff;
+    return r > 170 && g < 90;
+  }
+
+  @Test
+  void aPhonePhotoIsStoredUprightAsTheCameraSays() {
+    // Stored 400 x 200 with the red block top-left; where it must be after turning, per orientation.
+    String[] corner = {"", "TL", "TR", "BR", "BL", "TL", "TR", "BR", "BL"};
+    for (int o = 1; o <= 8; o++) {
+      for (boolean little : new boolean[] {true, false}) {
+        var stored = PhotoImages.toStoredJpeg(TestImages.jpegWithOrientation(400, 200, o, little));
+        boolean swap = o >= 5;
+        assertThat(stored.width()).as("orientation %d", o).isEqualTo(swap ? 200 : 400);
+        assertThat(stored.height()).as("orientation %d", o).isEqualTo(swap ? 400 : 200);
+        BufferedImage img = TestImages.read(stored.bytes());
+        assertThat(img.getWidth()).isEqualTo(stored.width());
+        assertThat(img.getHeight()).isEqualTo(stored.height());
+        int right = img.getWidth() - 6;
+        int bottom = img.getHeight() - 6;
+        String found = "";
+        int count = 0;
+        for (String c : new String[] {"TL", "TR", "BR", "BL"}) {
+          int x = c.endsWith("L") ? 5 : right;
+          int y = c.startsWith("T") ? 5 : bottom;
+          if (isCorner(img, x, y)) {
+            found = c;
+            count++;
+          }
+        }
+        assertThat(count).as("orientation %d: one red corner", o).isEqualTo(1);
+        assertThat(found).as("orientation %d little=%s", o, little).isEqualTo(corner[o]);
+        // Metadata is still not copied.
+        assertThat(new String(stored.bytes(), StandardCharsets.ISO_8859_1)).doesNotContain("Exif").doesNotContain("TESTCAM");
+      }
+    }
+  }
+
+  @Test
+  void aBigSidewaysPhotoIsTurnedAndStillAtMost1600Px() {
+    // A 3200 x 1600 sensor picture taken upright (orientation 6): decoded at half size, turned, 800 x 1600.
+    var stored = PhotoImages.toStoredJpeg(TestImages.jpegWithOrientation(3200, 1600, 6, false));
+    assertThat(stored.width()).isEqualTo(800);
+    assertThat(stored.height()).isEqualTo(1600);
+    BufferedImage img = TestImages.read(stored.bytes());
+    assertThat(isCorner(img, img.getWidth() - 20, 20)).isTrue();
+    assertThat(isCorner(img, 20, 20)).isFalse();
+  }
+
+  @Test
+  void aDamagedExifBlockStoresThePhotoAsItIs() {
+    byte[] exif = TestImages.exif(6, true);
+    exif[6] = 'X'; // byte order unknown
+    var stored = PhotoImages.toStoredJpeg(TestImages.withApp1(TestImages.jpeg(400, 200), exif, false));
+    assertThat(stored.width()).isEqualTo(400);
+    assertThat(stored.height()).isEqualTo(200);
+  }
+
   @Test
   void transparentAreasBecomeWhite() {
     var img = new BufferedImage(10, 10, BufferedImage.TYPE_INT_ARGB);
