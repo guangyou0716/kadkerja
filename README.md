@@ -6,10 +6,11 @@
 the front desk writes down the complaint, the mechanic finds the problem, someone phones the customer with a
 price, and nobody is quite sure which car is waiting for what. kadkerja is a web system for that workshop.
 
-Status: **work in progress** (increments 1-5 of 6 and most of 6: the API, the staff web app, the customer's progress link,
-staff sign-in with roles, technician assignment, "My jobs", staff management, a parts shelf that is counted down
-when a quote is approved, before/after photos on each job card, English / Bahasa Melayu / 简体中文, an accessibility
-pass checked by axe-core, Docker Compose and Playwright end-to-end tests). Plan in [Roadmap](#roadmap).
+Status: **the planned scope is done** (increments 1-6 of the [Roadmap](#roadmap)): the API, the staff web app, the
+customer's progress link, staff sign-in with roles, technician assignment, "My jobs", staff management, a parts
+shelf that is counted down when a quote is approved (parts can be edited and retired), before/after photos on each
+job card, English / Bahasa Melayu / 简体中文, an accessibility pass checked by axe-core, Docker Compose and
+Playwright end-to-end tests.
 
 **Try it: [kadkerja-demo.guangyou.workers.dev](https://kadkerja-demo.guangyou.workers.dev)** (browser-only demo).
 Sign in as `advisor` (service advisor) or `tech` (technician), password `demo-kadkerja`. Open the quoted job
@@ -23,6 +24,9 @@ PKR 1234, use *Copy link*, and open the link to approve or decline as the custom
 > in your own browser only (the server stores bcrypt hashes). Only the separate demo build contains this code.
 > The online demo is deployed by hand and can lag behind `main`.
 
+<p>
+  <img src="docs/demo.gif" alt="Demo, about 20 seconds: the service advisor signs in, checks in a Proton Persona, writes a quote with front brake pads from stock and a brake service, and sends it; the customer link shows the quote and the customer approves; back at the counter the job shows approved by customer (link) and the Parts page shows the pads counted down, with the history line Taken for the job" width="820">
+</p>
 <p>
   <img src="docs/board.png" alt="Job board: open job cards in four columns (Checked in, Waiting for customer, In the workshop, Ready to collect), each card with plate, car, customer, complaint and a status badge" width="860">
 </p>
@@ -481,9 +485,12 @@ docker compose down -v     # stop and delete the data
 4. ✅ Staff sign-in (Spring Security; advisor and technician roles), technician assignment, "My jobs", staff
    management (add, deactivate/reactivate, set and change passwords; sessions end when an account changes).
 5. ✅ Parts stock deducted on approval (parts can be edited and retired), before/after photos per job card.
-6. Docker Compose ✅ (PostgreSQL + API + nginx, started and smoke-tested in CI), Playwright end-to-end tests ✅
-   (in CI against that stack), Bahasa Melayu and 简体中文 ✅, accessibility pass (axe-core + keyboard tests) ✅;
-   next: demo GIF.
+6. ✅ Docker Compose (PostgreSQL + API + nginx, started and smoke-tested in CI), Playwright end-to-end tests
+   (in CI against that stack), Bahasa Melayu and 简体中文, accessibility pass (axe-core + keyboard tests), demo GIF.
+
+The demo GIF is recorded from the real app (demo profile API + `vite preview`) with
+`node frontend/scripts/record-demo.mjs /tmp/kk-video`, then turned into a GIF with ffmpeg
+(`fps=6, scale=820, palettegen/paletteuse`).
 
 ## Privacy
 
