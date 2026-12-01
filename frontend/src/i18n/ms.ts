@@ -45,6 +45,7 @@ export const ms: Record<MessageKey, string> = {
   'role.ADVISOR': 'Penasihat servis',
   'role.TECHNICIAN': 'Juruteknik',
 
+  'nav.skip': 'Langkau ke halaman',
   'nav.main': 'Utama',
   'nav.board': 'Papan kerja',
   'nav.checkIn': 'Daftar masuk kereta',
@@ -290,6 +291,8 @@ export const ms: Record<MessageKey, string> = {
   'account.saving': 'Sedang menyimpan…',
 
   'customer.pageTitle': 'Kereta anda – kadkerja',
+  'customer.invalidTitle': 'Pautan tidak sah',
+  'customer.problemTitle': 'Kereta anda tidak dapat dipaparkan sekarang',
   'customer.invalid': 'Pautan ini tidak sah atau telah tamat tempoh. Sila minta pautan baharu daripada bengkel.',
   'customer.changed': 'Sebut harga telah berubah atau sudah dijawab. Ini yang terkini.',
   'customer.headline.RECEIVED': 'Kereta anda sudah kami terima',

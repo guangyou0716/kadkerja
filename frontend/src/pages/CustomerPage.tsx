@@ -54,9 +54,15 @@ export function CustomerPage() {
         {job.isPending ? (
           <p className="text-slate-700">{t('common.loading')}</p>
         ) : job.isError ? (
-          <ErrorNote>
-            {job.error instanceof ApiError && job.error.status === 404 ? t('customer.invalid') : errorText(job.error, t)}
-          </ErrorNote>
+          <>
+            {/* Still a page with a heading, for screen readers jumping by headings. */}
+            <h1 className="text-2xl font-bold text-slate-900">
+              {t(job.error instanceof ApiError && job.error.status === 404 ? 'customer.invalidTitle' : 'customer.problemTitle')}
+            </h1>
+            <ErrorNote>
+              {job.error instanceof ApiError && job.error.status === 404 ? t('customer.invalid') : errorText(job.error, t)}
+            </ErrorNote>
+          </>
         ) : (
           <Progress job={job.data} token={token} />
         )}

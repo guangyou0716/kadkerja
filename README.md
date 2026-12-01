@@ -8,8 +8,8 @@ price, and nobody is quite sure which car is waiting for what. kadkerja is a web
 
 Status: **work in progress** (increments 1-5 of 6 and most of 6: the API, the staff web app, the customer's progress link,
 staff sign-in with roles, technician assignment, "My jobs", staff management, a parts shelf that is counted down
-when a quote is approved, before/after photos on each job card, English / Bahasa Melayu / 简体中文, Docker Compose and
-Playwright end-to-end tests). Plan in [Roadmap](#roadmap).
+when a quote is approved, before/after photos on each job card, English / Bahasa Melayu / 简体中文, an accessibility
+pass checked by axe-core, Docker Compose and Playwright end-to-end tests). Plan in [Roadmap](#roadmap).
 
 **Try it: [kadkerja-demo.guangyou.workers.dev](https://kadkerja-demo.guangyou.workers.dev)** (browser-only demo).
 Sign in as `advisor` (service advisor) or `tech` (technician), password `demo-kadkerja`. Open the quoted job
@@ -207,6 +207,32 @@ The staff app and the customer's page come in English, Bahasa Melayu and Simplif
   <img src="docs/lang-customer-zh.png" alt="The customer's page in Simplified Chinese on a phone: 您的报价已准备好, progress 接车 检查 报价 维修 可取车 已取车, quote lines, 小计, SST 8%, 总计 RM 327.24, buttons 批准 and 拒绝, history with dates like 11月27日 06:25" width="240">
   <img src="docs/lang-sign-in-zh.png" alt="Staff sign-in in Chinese: 员工登录, 用户名, 密码, 登录, with the language picker" width="300">
   <img src="docs/lang-message-language.png" alt="Customer link panel in Malay: Hantar melalui WhatsApp, Mesej dalam 简体中文, Salin pautan, Pautan baharu" width="300">
+</p>
+
+### Accessibility
+
+Checked in a real Chromium, not only by reading the code:
+
+- **axe-core in the end-to-end tests** (`frontend/e2e/a11y.spec.ts`): sign-in, job board, check-in with field
+  errors, a job card with a quote and with the customer link, Staff, Parts, My password, the technician's *My
+  jobs* and job card, and the customer's page (English, 简体中文 and an invalid link) must have no WCAG 2.2 A/AA or axe best-practice findings, colour contrast
+  included. A pale label dropped onto the sign-in page makes this test fail (`color-contrast`).
+- **Keyboard only**: a *Skip to the page* link is the first stop after signing in (hidden until it has the
+  keyboard) and moves focus into the page, past the menu. Every stop in the teal header (menu links, *My
+  password*, *Sign out*, the language picker) shows a white outline; the test walks back through all of them.
+- **Photo viewer**: Tab and Shift+Tab stay inside the open photo (it is a modal dialog), Escape or *Close*
+  gives focus back to the photo you opened.
+- **Customer page**: an expired link or a server problem still has a page heading (screen-reader users jump by
+  headings), in the customer's language.
+- Form fields have labels, field errors are tied to their field (`aria-invalid` + `aria-describedby`), and
+  `<html lang>` follows the chosen language.
+
+<p>
+  <img src="docs/a11y-skip-link.png" alt="Job board after pressing Tab: a white 'Skip to the page' link appears over the top left of the teal header" width="560">
+  <img src="docs/a11y-customer-invalid-ms.png" alt="Customer's phone in Bahasa Melayu for a made-up link: heading 'Pautan tidak sah' above a red note asking for a new link from the workshop" width="240">
+</p>
+<p>
+  <img src="docs/a11y-focus-outline.png" alt="The teal staff header with a white outline around 'Check in a car', the menu link that has the keyboard" width="720">
 </p>
 
 ### API (Spring Boot)
@@ -411,7 +437,7 @@ docker compose down -v     # stop and delete the data
   placeholders and none unused, the start language from the link / saved choice / device (damaged saved values and
   blocked storage included), the sign-in page, board, check-in, job card and customer page in Malay or Chinese, and the
   WhatsApp message in the language picked for the customer.
-- End-to-end tests (Playwright, `frontend/e2e`, 5 tests in a real Chromium against the running stack, each with its
+- End-to-end tests (Playwright, `frontend/e2e`, 7 tests in a real Chromium against the running stack, each with its
   own random made-up plate so they can run again on the same database): a car from check-in to collection (the
   advisor writes a quote with a line from stock, uploads a before photo, gives the car to the technician and
   sends the quote; the customer opens the link in a separate phone-sized browser with no cookies, sees the total
@@ -420,7 +446,8 @@ docker compose down -v     # stop and delete the data
   and the customer's page says collected); a quote redone while the customer's page is open (the old approval
   is refused, the page shows version 2, declining with a reason reaches the staff timeline); a made-up link; a
   wrong password and sign-out ending the session on the server; staff choosing 简体中文 at sign-in and keeping it
-  after a reload, and a WhatsApp message in Malay whose link opens the customer's page in Malay.
+  after a reload, and a WhatsApp message in Malay whose link opens the customer's page in Malay; axe-core on every
+  staff page and the customer's page, and signing in and moving around with the keyboard alone.
 - GitHub Actions on every push and pull request: backend tests on H2 and again on a real PostgreSQL 17 service
   (Flyway migration + API tests), the frontend's lint (oxlint), typecheck, tests and build, and the Docker Compose
   stack built and started, then Playwright end-to-end tests in a real Chromium through nginx to the API and
@@ -435,7 +462,8 @@ docker compose down -v     # stop and delete the data
    management (add, deactivate/reactivate, set and change passwords; sessions end when an account changes).
 5. ✅ Parts stock deducted on approval, before/after photos per job card.
 6. Docker Compose ✅ (PostgreSQL + API + nginx, started and smoke-tested in CI), Playwright end-to-end tests ✅
-   (in CI against that stack), Bahasa Melayu and 简体中文 ✅; next: accessibility pass, demo GIF.
+   (in CI against that stack), Bahasa Melayu and 简体中文 ✅, accessibility pass (axe-core + keyboard tests) ✅;
+   next: demo GIF.
 
 ## Privacy
 

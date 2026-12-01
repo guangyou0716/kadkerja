@@ -45,6 +45,7 @@ export const zh: Record<MessageKey, string> = {
   'role.ADVISOR': '服务顾问',
   'role.TECHNICIAN': '技师',
 
+  'nav.skip': '跳到页面内容',
   'nav.main': '主菜单',
   'nav.board': '工单看板',
   'nav.checkIn': '车辆登记',
@@ -289,6 +290,8 @@ export const zh: Record<MessageKey, string> = {
   'account.saving': '正在保存…',
 
   'customer.pageTitle': '您的车辆 – kadkerja',
+  'customer.invalidTitle': '链接无效',
+  'customer.problemTitle': '暂时无法显示您的车辆',
   'customer.invalid': '此链接无效或已过期。请向车行索取新链接。',
   'customer.changed': '报价已更改或已被回复。以下是最新内容。',
   'customer.headline.RECEIVED': '我们已收到您的车',

@@ -3,6 +3,8 @@ import { PhotoImage } from './PhotoImage'
 import { secondaryButtonClass } from './components'
 import { useI18n } from './i18n/context'
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
 /** One photo large, over the page. Escape or Close returns to where you were. */
 export function PhotoViewer({
   url,
@@ -19,11 +21,27 @@ export function PhotoViewer({
 }) {
   const { t } = useI18n()
   const close = useRef<HTMLButtonElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
     close.current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
+      // The page behind is inert for the moment (aria-modal): Tab goes round inside the viewer.
+      if (e.key === 'Tab' && dialog.current) {
+        const inside = [...dialog.current.querySelectorAll<HTMLElement>(FOCUSABLE)]
+        const first = inside[0]
+        const last = inside[inside.length - 1]
+        if (!first || !last) return
+        const at = document.activeElement
+        if (e.shiftKey && (at === first || !dialog.current.contains(at))) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && (at === last || !dialog.current.contains(at))) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => {
@@ -34,6 +52,7 @@ export function PhotoViewer({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4" onClick={onClose}>
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-label={title}

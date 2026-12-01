@@ -53,6 +53,7 @@ export const en = {
   'role.TECHNICIAN': 'Technician',
 
   // Staff header and pages
+  'nav.skip': 'Skip to the page',
   'nav.main': 'Main',
   'nav.board': 'Job board',
   'nav.checkIn': 'Check in a car',
@@ -308,6 +309,8 @@ export const en = {
 
   // The customer's page (link, no login)
   'customer.pageTitle': 'Your car – kadkerja',
+  'customer.invalidTitle': 'Link not valid',
+  'customer.problemTitle': 'Cannot show your car just now',
   'customer.invalid': 'This link is not valid or has expired. Please ask the workshop for a new link.',
   'customer.changed': 'The quote has changed or was already answered. Here is the latest.',
   'customer.headline.RECEIVED': 'We have your car',

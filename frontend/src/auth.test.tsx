@@ -5,6 +5,20 @@ import { ADVISOR, fakeApi, job, renderAt, TECH } from './test/render'
 
 const headersOf = (init: RequestInit | undefined) => (init?.headers ?? {}) as Record<string, string>
 
+describe('keyboard', () => {
+  it('a skip link comes first and leads past the menu to the page', async () => {
+    const user = userEvent.setup()
+    fakeApi(() => ({ body: [] }))
+    renderAt('/')
+    const skip = await screen.findByRole('link', { name: 'Skip to the page' })
+    await user.tab()
+    expect(skip).toHaveFocus()
+    expect(skip).toHaveAttribute('href', '#main')
+    expect(document.getElementById('main')).toBe(screen.getByRole('main'))
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1')
+  })
+})
+
 describe('staff sign-in', () => {
   it('shows the sign-in form until signed in, then the board', async () => {
     const user = userEvent.setup()
