@@ -57,8 +57,22 @@ class PublicRateLimitTest {
     assertThat(limit.allow("w:10.0.0.1", 1)).isTrue();
   }
 
+  /**
+   * The limit counts per clock minute: with the real clock the HTTP test failed when it happened to
+   * run across a minute boundary (seen in CI at hh:mm:59.99). It runs on a fixed clock instead.
+   */
+  @org.springframework.boot.test.context.TestConfiguration
+  static class FixedClock {
+    @org.springframework.context.annotation.Bean
+    @org.springframework.context.annotation.Primary
+    Clock fixedTestClock() {
+      return Clock.fixed(Instant.parse("2026-11-26T02:00:10Z"), ZoneOffset.UTC);
+    }
+  }
+
   @SpringBootTest(
       properties = {"kadkerja.public.reads-per-minute=3", "kadkerja.public.answers-per-minute=2"})
+  @org.springframework.context.annotation.Import(FixedClock.class)
   @AutoConfigureMockMvc
   @WithMockUser(roles = "ADVISOR")
   @org.junit.jupiter.api.Nested
