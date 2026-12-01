@@ -46,6 +46,12 @@ public final class Requests {
       @Min(0) @Max(99_999) int onHand,
       @Min(0) @Max(99_999) int reorderLevel) {}
 
+  /** An edit of a part: the part number and the count are not changed this way. */
+  public record PartEditRequest(
+      @NotBlank @Size(max = 200) String name,
+      @Min(0) @Max(10_000_000) long unitPriceSen,
+      @Min(0) @Max(99_999) int reorderLevel) {}
+
   public record ReceiveRequest(@Min(1) @Max(9_999) int quantity) {}
 
   public record CountRequest(@Min(0) @Max(99_999) int onHand) {}

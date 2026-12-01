@@ -6,6 +6,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -51,7 +52,7 @@ class PartsStockApiTest {
     }
     users.save(new StaffUser("advisor", "Test Advisor", encoder.encode(PASSWORD), Role.ADVISOR));
     users.save(new StaffUser("tech", "Test Tech", encoder.encode(PASSWORD), Role.TECHNICIAN));
-    ip = "10.3.0." + (address++);
+    ip = "10.5.0." + (address++); // own range: StaffApiTest uses 10.3.0.x and fails sign-ins on purpose
     advisor = session("advisor");
   }
 
@@ -367,5 +368,109 @@ class PartsStockApiTest {
     assertThat(onHand(bp)).isEqualTo(50 - 2 * jobs);
     assertThat(jdbc.queryForObject("select count(*) from stock_movement where reason = 'TAKEN'", Integer.class))
         .isEqualTo(jobs);
+  }
+
+  private static final String EDIT = "{\"name\":\"  Front pads (ceramic)  \",\"unitPriceSen\":14500,\"reorderLevel\":4}";
+
+  @Test
+  void theAdvisorEditsAPartAndOldQuoteLinesKeepTheirOwnTextAndPrice() throws Exception {
+    long bp = part("BP-1", 3);
+    long job = checkIn("EDIT 1");
+    line(advisor, job, "PART", 1, bp).andExpect(status().isOk());
+    int historyBefore = jdbc.queryForObject("select count(*) from stock_movement where part_id = ?", Integer.class, bp);
+
+    // A part number or count sent along is ignored: those change only by adding, receiving or counting.
+    send(put("/api/parts/" + bp), advisor, EDIT.replace("{", "{\"sku\":\"ZZ-9\",\"onHand\":99,"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.sku").value("BP-1"))
+        .andExpect(jsonPath("$.name").value("Front pads (ceramic)"))
+        .andExpect(jsonPath("$.unitPriceSen").value(14500))
+        .andExpect(jsonPath("$.reorderLevel").value(4))
+        .andExpect(jsonPath("$.onHand").value(3))
+        .andExpect(jsonPath("$.low").value(true))
+        .andExpect(jsonPath("$.retired").value(false));
+
+    mvc.perform(get("/api/jobs/" + job).session(advisor))
+        .andExpect(jsonPath("$.lines[0].description").value("Brake pads"))
+        .andExpect(jsonPath("$.lines[0].unitPriceSen").value(12800))
+        .andExpect(jsonPath("$.lines[0].partSku").value("BP-1"));
+    assertThat(onHand(bp)).isEqualTo(3);
+    assertThat(jdbc.queryForObject("select count(*) from stock_movement where part_id = ?", Integer.class, bp))
+        .isEqualTo(historyBefore);
+  }
+
+  @Test
+  void onlyTheAdvisorEditsOrRetiresAndBadEditsAreRefused() throws Exception {
+    long bp = part("BP-1", 3);
+    MockHttpSession tech = session("tech");
+    send(put("/api/parts/" + bp), tech, EDIT).andExpect(status().isForbidden());
+    send(post("/api/parts/" + bp + "/retire"), tech, "{}").andExpect(status().isForbidden());
+    send(post("/api/parts/" + bp + "/unretire"), tech, "{}").andExpect(status().isForbidden());
+    for (String bad :
+        new String[] {
+          EDIT.replace("\"  Front pads (ceramic)  \"", "\" \""),
+          EDIT.replace("\"  Front pads (ceramic)  \"", "\"" + "x".repeat(201) + "\""),
+          EDIT.replace("14500", "-1"),
+          EDIT.replace("14500", "10000001"),
+          EDIT.replace("\"reorderLevel\":4", "\"reorderLevel\":-1"),
+        }) {
+      send(put("/api/parts/" + bp), advisor, bad).andExpect(status().isBadRequest());
+    }
+    send(put("/api/parts/999999"), advisor, EDIT).andExpect(status().isNotFound());
+    send(post("/api/parts/999999/retire"), advisor, "{}").andExpect(status().isNotFound());
+    // Without the CSRF token nothing changes.
+    mvc.perform(put("/api/parts/" + bp).session(advisor).contentType(MediaType.APPLICATION_JSON).content(EDIT))
+        .andExpect(status().isForbidden());
+    assertThat(jdbc.queryForObject("select name from part where id = ?", String.class, bp)).isEqualTo("Part BP-1");
+    assertThat(jdbc.queryForObject("select retired_at from part where id = ?", java.sql.Timestamp.class, bp)).isNull();
+  }
+
+  @Test
+  void aRetiredPartCannotBeQuotedAgainButOldQuotesAndHistoryStay() throws Exception {
+    long bp = part("BP-1", 5);
+    long old = quoted("RET 1", bp, 2);
+    send(post("/api/parts/" + bp + "/retire"), advisor, "{}")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.retired").value(true))
+        .andExpect(jsonPath("$.retiredAt").isNotEmpty());
+    // Retiring again is harmless.
+    send(post("/api/parts/" + bp + "/retire"), advisor, "{}").andExpect(status().isOk()).andExpect(jsonPath("$.retired").value(true));
+    mvc.perform(get("/api/parts").session(session("tech")))
+        .andExpect(jsonPath("$[0].sku").value("BP-1"))
+        .andExpect(jsonPath("$[0].retired").value(true));
+
+    long fresh = checkIn("RET 2");
+    line(advisor, fresh, "PART", 1, bp)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.detail").value("Part BP-1 is retired. Bring it back on the Parts page before quoting it."));
+    mvc.perform(get("/api/jobs/" + fresh).session(advisor)).andExpect(jsonPath("$.lines", hasSize(0)));
+
+    // The quote sent before it was retired still shows the part and still takes it when approved.
+    mvc.perform(get("/api/jobs/" + old).session(advisor)).andExpect(jsonPath("$.lines[0].partSku").value("BP-1"));
+    customerAnswers(old, "APPROVE").andExpect(status().isOk());
+    assertThat(onHand(bp)).isEqualTo(3);
+    // Receiving and counting still work (stock left on the shelf can be counted out).
+    send(post("/api/parts/" + bp + "/count"), advisor, "{\"onHand\":2}").andExpect(status().isOk());
+    mvc.perform(get("/api/parts/" + bp + "/movements").session(advisor))
+        .andExpect(jsonPath("$", hasSize(3)))
+        .andExpect(jsonPath("$[1].reason").value("TAKEN"))
+        .andExpect(jsonPath("$[1].jobId").value(old));
+
+    // Brought back: it can be quoted again.
+    send(post("/api/parts/" + bp + "/unretire"), advisor, "{}")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.retired").value(false))
+        .andExpect(jsonPath("$.retiredAt").value(nullValue()));
+    line(advisor, fresh, "PART", 1, bp).andExpect(status().isOk()).andExpect(jsonPath("$.lines[0].partId").value(bp));
+  }
+
+  @Test
+  void aRetiredPartCanStillBeEdited() throws Exception {
+    long bp = part("BP-1", 0);
+    send(post("/api/parts/" + bp + "/retire"), advisor, "{}").andExpect(status().isOk());
+    send(put("/api/parts/" + bp), advisor, EDIT)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.name").value("Front pads (ceramic)"))
+        .andExpect(jsonPath("$.retired").value(true));
   }
 }

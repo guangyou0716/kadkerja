@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JobCard, JobSummary, Me, Part, PublicJob, StaffMember, StockMovement } from '../api'
-import { DEMO_PASSWORD, DEMO_PHOTO_MAX_BYTES, DemoBackend, imageSize } from './backend'
+import { DEMO_PASSWORD, DEMO_PHOTO_MAX_BYTES, DemoBackend, imageSize, type DemoState } from './backend'
 
 const NOW = new Date('2026-11-27T02:00:00Z')
 
@@ -363,6 +363,67 @@ describe('demo backend: parts shelf', () => {
     expect(b.handle('POST', `/api/parts/${id}/receive`, { quantity: 5 }).status).toBe(403)
     expect(b.handle('POST', '/api/parts', { ...part, sku: 'NEW' }).status).toBe(403)
     expect(onHand(b, 'WIP-14')).toBe(6)
+  })
+})
+
+describe('demo backend: editing and retiring parts', () => {
+  const shelf = (b: DemoBackend) => b.handle('GET', '/api/parts', undefined).body as Part[]
+  const bySku = (b: DemoBackend, sku: string) => shelf(b).find((p) => p.sku === sku)!
+  const edit = { name: '  Front pads (ceramic) ', unitPriceSen: 14500, reorderLevel: 4, sku: 'ZZ-9', onHand: 99 }
+
+  it('an edit changes name, price and low level only; old quote lines keep their own text and price', () => {
+    const b = signedIn()
+    const pads = bySku(b, 'BP-MYV-F')
+    const res = b.handle('PUT', `/api/parts/${pads.id}`, edit)
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ sku: 'BP-MYV-F', name: 'Front pads (ceramic)', unitPriceSen: 14500, reorderLevel: 4, onHand: 6, low: false, retired: false, retiredAt: null })
+    const line = byPlate(b, 'PKR 1234').lines.find((l) => l.partSku === 'BP-MYV-F')!
+    expect([line.description, line.unitPriceSen]).toEqual(['Front brake pads (set)', 12800])
+    for (const bad of [{ ...edit, name: ' ' }, { ...edit, unitPriceSen: -1 }, { ...edit, reorderLevel: 1.5 }, { ...edit, name: 'x'.repeat(201) }]) {
+      expect(b.handle('PUT', `/api/parts/${pads.id}`, bad).status).toBe(400)
+    }
+    expect(b.handle('PUT', '/api/parts/9999', edit).status).toBe(404)
+  })
+
+  it('a retired part is refused for new lines, but its old quote is still approved and takes it', () => {
+    const b = signedIn()
+    const pads = bySku(b, 'BP-MYV-F')
+    const first = b.handle('POST', `/api/parts/${pads.id}/retire`, {})
+    expect(first.body).toMatchObject({ retired: true, retiredAt: NOW.toISOString() })
+    // Again: keeps the first date.
+    expect(b.handle('POST', `/api/parts/${pads.id}/retire`, {}).body).toMatchObject({ retiredAt: NOW.toISOString() })
+    const id = jobs(b).find((j) => j.plate === 'PJM 77')!.id
+    const line = { kind: 'PART', description: 'Pads', quantity: 1, unitPriceSen: 100, taxable: true, partId: pads.id }
+    expect(b.handle('POST', `/api/jobs/${id}/lines`, line)).toEqual({
+      status: 409,
+      body: { detail: 'Part BP-MYV-F is retired. Bring it back on the Parts page before quoting it.' },
+    })
+    const t = byPlate(b, 'PKR 1234').publicToken
+    expect(b.handle('POST', `/api/public/jobs/${t}/answer`, { decision: 'APPROVE', quoteVersion: 1 }).status).toBe(200)
+    expect(bySku(b, 'BP-MYV-F').onHand).toBe(5)
+    expect(b.handle('POST', `/api/parts/${pads.id}/unretire`, {}).body).toMatchObject({ retired: false, retiredAt: null })
+    expect(b.handle('POST', `/api/jobs/${id}/lines`, line).status).toBe(200)
+  })
+
+  it('only the advisor edits or retires', () => {
+    const b = signedIn('tech')
+    const pads = bySku(b, 'BP-MYV-F')
+    expect(b.handle('PUT', `/api/parts/${pads.id}`, edit).status).toBe(403)
+    expect(b.handle('POST', `/api/parts/${pads.id}/retire`, {}).status).toBe(403)
+    expect(b.handle('POST', `/api/parts/${pads.id}/unretire`, {}).status).toBe(403)
+    expect(b.handle('PUT', '/api/parts', edit).status).toBe(404)
+    expect(bySku(b, 'BP-MYV-F')).toMatchObject({ name: 'Front brake pads (set)', retired: false })
+  })
+
+  it('a demo saved before retiring existed (parts without retiredAt) loads with every part in use', () => {
+    const saved = JSON.parse(JSON.stringify(DemoBackend.seeded(() => NOW).state)) as DemoState
+    for (const p of saved.parts) delete (p as { retiredAt?: unknown }).retiredAt
+    const b = new DemoBackend(saved, () => NOW)
+    expect(b.handle('POST', '/api/auth/login', { username: 'advisor', password: DEMO_PASSWORD }).status).toBe(200)
+    expect(shelf(b).every((p) => p.retired === false && p.retiredAt === null)).toBe(true)
+    const pads = bySku(b, 'BP-MYV-F')
+    expect(b.handle('POST', `/api/parts/${pads.id}/retire`, {}).status).toBe(200)
+    expect(bySku(b, 'BP-MYV-F').retired).toBe(true)
   })
 })
 

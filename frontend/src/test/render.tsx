@@ -30,8 +30,8 @@ export const STAFF: StaffMember[] = [
 ]
 
 export const PARTS: Part[] = [
-  { id: 31, sku: 'BP-MYV-F', name: 'Front brake pads (set)', unitPriceSen: 12800, onHand: 6, reorderLevel: 2, low: false },
-  { id: 32, sku: 'OIL-5W30-4', name: 'Engine oil 5W-30, 4 L', unitPriceSen: 11500, onHand: -1, reorderLevel: 4, low: true },
+  { id: 31, sku: 'BP-MYV-F', name: 'Front brake pads (set)', unitPriceSen: 12800, onHand: 6, reorderLevel: 2, low: false, retired: false, retiredAt: null },
+  { id: 32, sku: 'OIL-5W30-4', name: 'Engine oil 5W-30, 4 L', unitPriceSen: 11500, onHand: -1, reorderLevel: 4, low: true, retired: false, retiredAt: null },
 ]
 
 /**

@@ -168,7 +168,7 @@ public class JobCardService {
       Who who) {
     JobCard job = find(id);
     requireMayWorkOn(job, who);
-    var part = partId == null ? null : stock.find(partId);
+    var part = partId == null ? null : stock.findForNewLine(partId);
     job.addLine(kind, description.trim(), quantity, unitPriceSen, taxable, part);
     return view(jobs.saveAndFlush(job));
   }

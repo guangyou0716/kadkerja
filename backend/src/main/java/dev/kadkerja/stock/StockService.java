@@ -3,6 +3,7 @@ package dev.kadkerja.stock;
 import dev.kadkerja.job.JobCard;
 import dev.kadkerja.job.NotFoundException;
 import dev.kadkerja.job.QuoteLine;
+import dev.kadkerja.job.RuleException;
 import dev.kadkerja.staff.FieldException;
 import java.time.Clock;
 import java.util.List;
@@ -42,6 +43,20 @@ public class StockService {
     return parts.findById(id).orElseThrow(() -> new NotFoundException("There is no stock part " + id + "."));
   }
 
+  /**
+   * A part for a new quote line: it must exist and be in use. A retired part stays on the lines
+   * that already use it (and is still taken when such a quote is approved), but is not quoted again.
+   */
+  @Transactional(readOnly = true)
+  public Part findForNewLine(long id) {
+    Part part = find(id);
+    if (part.retired()) {
+      throw new RuleException(
+          "Part " + part.getSku() + " is retired. Bring it back on the Parts page before quoting it.");
+    }
+    return part;
+  }
+
   public PartView create(String sku, String name, long unitPriceSen, int onHand, int reorderLevel, String by) {
     String normalized = Part.normalizeSku(sku);
     if (parts.existsBySku(normalized)) {
@@ -67,6 +82,26 @@ public class StockService {
     if (change != 0) {
       movements.save(new StockMovement(part, null, change, StockMovement.Reason.COUNTED, clock.instant(), by));
     }
+    return PartView.of(parts.saveAndFlush(part));
+  }
+
+  /** New name, price and low level for a part (retired or not). */
+  public PartView edit(long id, String name, long unitPriceSen, int reorderLevel) {
+    Part part = locked(id);
+    part.edit(name, unitPriceSen, reorderLevel);
+    return PartView.of(parts.saveAndFlush(part));
+  }
+
+  /** Stop offering the part for new quote lines. Its count, history and old lines stay. */
+  public PartView retire(long id) {
+    Part part = locked(id);
+    part.retire(clock.instant());
+    return PartView.of(parts.saveAndFlush(part));
+  }
+
+  public PartView unretire(long id) {
+    Part part = locked(id);
+    part.unretire();
     return PartView.of(parts.saveAndFlush(part));
   }
 

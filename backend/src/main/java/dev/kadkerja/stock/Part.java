@@ -8,6 +8,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.Instant;
 import java.util.Locale;
 
 /**
@@ -39,6 +40,10 @@ public class Part {
   /** At or below this count the part shows as "low". */
   @Column(name = "reorder_level", nullable = false)
   private int reorderLevel;
+
+  /** When the part was retired (no longer offered for new quote lines), or null while in use. */
+  @Column(name = "retired_at")
+  private Instant retiredAt;
 
   protected Part() {}
 
@@ -78,6 +83,39 @@ public class Part {
     int change = counted - onHand;
     onHand = counted;
     return change;
+  }
+
+  /**
+   * New name, price and low level. The part number and the count do not change here (the count
+   * changes only by receiving, counting or approving). Quote lines already written keep their
+   * own description and price.
+   */
+  void edit(String name, long unitPriceSen, int reorderLevel) {
+    if (unitPriceSen < 0 || reorderLevel < 0) {
+      throw new IllegalArgumentException("price and low level cannot be below zero");
+    }
+    this.name = name;
+    this.unitPriceSen = unitPriceSen;
+    this.reorderLevel = reorderLevel;
+  }
+
+  /** No longer offered for new quote lines. Retiring a retired part keeps the first date. */
+  void retire(Instant at) {
+    if (retiredAt == null) {
+      retiredAt = at;
+    }
+  }
+
+  void unretire() {
+    retiredAt = null;
+  }
+
+  public boolean retired() {
+    return retiredAt != null;
+  }
+
+  public Instant getRetiredAt() {
+    return retiredAt;
   }
 
   public boolean low() {

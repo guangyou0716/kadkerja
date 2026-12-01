@@ -1,7 +1,7 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { fakeApi, job, renderAt, TECH } from '../test/render'
+import { fakeApi, job, PARTS, renderAt, TECH } from '../test/render'
 
 const bodyOf = (init: RequestInit | undefined) => JSON.parse(String(init?.body))
 
@@ -253,6 +253,14 @@ describe('JobPage technician', () => {
     expect(bodyOf(init)).toEqual({ kind: 'PART', description: 'Front brake pads (set)', quantity: 1, unitPriceSen: 12000, taxable: true, partId: 31 })
     // The form is empty again after saving.
     await waitFor(() => expect(screen.getByLabelText('From stock')).toHaveValue(''))
+  })
+
+  it('does not offer a retired part for a new line', async () => {
+    fakeApi(() => ({ body: job() }), { parts: [PARTS[0], { ...PARTS[1], retired: true, retiredAt: '2026-12-01T02:00:00Z' }] })
+    renderAt('/jobs/7')
+    await screen.findByRole('option', { name: 'BP-MYV-F · Front brake pads (set) (6 on hand)' })
+    const options = within(screen.getByLabelText('From stock')).getAllByRole('option').map((o) => o.textContent)
+    expect(options).toEqual(['Not from stock', 'BP-MYV-F · Front brake pads (set) (6 on hand)'])
   })
 
   it('switching to labour drops the stock part', async () => {
