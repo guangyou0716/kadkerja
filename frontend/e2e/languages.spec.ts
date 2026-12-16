@@ -21,7 +21,8 @@ test('staff pick 简体中文 at sign-in and keep it after a reload; the custome
   await move(page, 'Send quote')
   await page.getByRole('combobox', { name: 'Message in' }).selectOption('ms')
   const wa = page.getByRole('link', { name: 'Send on WhatsApp' })
-  await expect(wa).toHaveAttribute('href', /lang%3Dms$/)
+  // Wait for the quote message itself, not only the language: the link is rebuilt when the status changes.
+  await expect(wa).toHaveAttribute('href', /sebut%20harga%20untuk.*lang%3Dms$/)
   const href = await wa.getAttribute('href')
   const message = decodeURIComponent(href!.split('?text=')[1])
   expect(message).toContain('sebut harga untuk')

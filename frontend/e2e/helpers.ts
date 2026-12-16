@@ -57,8 +57,15 @@ export async function addLine(page: Page, kind: 'Part' | 'Labour', description: 
   await expect(page.getByRole('button', { name: `Remove ${description}` })).toBeVisible()
 }
 
+/**
+ * Clicks a next-step button and waits until the server has answered: every move changes the job's status, and the
+ * button for the move just made is no longer offered. Without this wait, a check right after a move can read the
+ * page before the new status is shown (CI run 48598702899 read the old tracking message instead of the quote one).
+ */
 export async function move(page: Page, button: string) {
-  await page.getByRole('button', { name: button, exact: true }).click()
+  const step = page.getByRole('button', { name: button, exact: true })
+  await step.click()
+  await expect(step).toHaveCount(0)
 }
 
 /** The customer's phone: a separate browser context with no staff cookies. */
